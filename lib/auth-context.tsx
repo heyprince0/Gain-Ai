@@ -1,6 +1,6 @@
 'use client'
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react'
 import { supabaseBrowser } from './supabase-browser'
 import type { User } from '@supabase/supabase-js'
 import { clearOfflineContent, getOfflineContent, saveOfflineContent } from './offline-storage'
@@ -35,6 +35,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [hasProfile, setHasProfile] = useState(false)
   const [profileLoading, setProfileLoading] = useState(true)
   const [intendedRoute, setIntendedRoute] = useState<string | null>(null)
+  // The user whose profile was last checked. A repeat check for the same user
+  // (after a token refresh, or when the tab comes back from the camera) runs
+  // quietly, so pages stay on screen instead of flashing the loading screen.
+  const checkedUserId = useRef<string | null>(null)
 
   useEffect(() => {
     let mounted = true
@@ -115,16 +119,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = async () => {
     if (!user) {
+      checkedUserId.current = null
       setHasProfile(false)
       setProfileLoading(false)
       return
     }
 
-    setProfileLoading(true)
+    if (checkedUserId.current !== user.id) setProfileLoading(true)
     try {
       if (!navigator.onLine) {
         const cachedDashboard = await getOfflineContent<{ profile?: unknown }>(user.id, 'dashboard')
-        setHasProfile(Boolean(cachedDashboard?.profile))
+        // Offline, a repeat check keeps the answer we already have.
+        if (checkedUserId.current !== user.id) setHasProfile(Boolean(cachedDashboard?.profile))
+        checkedUserId.current = user.id
         setProfileLoading(false)
         return
       }
@@ -137,17 +144,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (error) throw error
       setHasProfile(!!profile)
+      checkedUserId.current = user.id
     } catch (error) {
       console.error('refreshProfile error:', error)
-      setHasProfile(false)
+      // A failed repeat check keeps the answer we already have.
+      if (checkedUserId.current !== user.id) setHasProfile(false)
     } finally {
       setProfileLoading(false)
     }
   }
 
+  // Keyed on the user's id, not the user object: Supabase hands back a new
+  // object on every token refresh, and that must not re-run the profile check.
   useEffect(() => {
     if (!loading) void refreshProfile()
-  }, [user, loading])
+  }, [user?.id, loading])
 
   return (
     <AuthContext.Provider value={{

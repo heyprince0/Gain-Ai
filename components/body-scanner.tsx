@@ -404,6 +404,8 @@ function AreasToImproveCard({
     )
 }
 
+const IMAGE_READY_EVENT = "gainai:body-scanner-image"
+
 // ─── Main Component ─────────────────────────────────────────────────────
 
 export function BodyScanner() {
@@ -433,12 +435,19 @@ export function BodyScanner() {
         } else {
             sessionStorage.removeItem('bodyScannerImage')
         }
+
+        // If the scanner was swapped out while a photo was still being prepared,
+        // the earlier copy announces the finished photo so this one shows it.
+        const onImage = (e: Event) => setImage((e as CustomEvent<string>).detail)
+        window.addEventListener(IMAGE_READY_EVENT, onImage)
+        return () => window.removeEventListener(IMAGE_READY_EVENT, onImage)
     }, [])
 
     const setImageWithStorage = useCallback((dataUrl: string | null) => {
         if (dataUrl) {
             sessionStorage.setItem('bodyScannerImage', dataUrl)
             sessionStorage.setItem('bodyScannerFromCamera', 'true')
+            window.dispatchEvent(new CustomEvent(IMAGE_READY_EVENT, { detail: dataUrl }))
         } else {
             sessionStorage.removeItem('bodyScannerImage')
             sessionStorage.removeItem('bodyScannerFromCamera')
