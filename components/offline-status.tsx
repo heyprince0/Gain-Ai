@@ -1,27 +1,25 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { CloudOff, Wifi } from 'lucide-react'
+import { CloudOff } from 'lucide-react'
+import { useNetworkStatus } from '@/lib/use-network-status'
 
+// Shown only while offline, so it stands out when it matters
 export function OfflineStatus() {
-  const [online, setOnline] = useState(true)
-
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine)
-    update()
-    window.addEventListener('online', update)
-    window.addEventListener('offline', update)
-    return () => {
-      window.removeEventListener('online', update)
-      window.removeEventListener('offline', update)
-    }
-  }, [])
+  const online = useNetworkStatus()
 
   return (
-    <Badge variant={online ? 'secondary' : 'outline'} role="status" aria-live="polite" className="gap-1.5 rounded-full px-2.5 py-1 text-xs">
-      {online ? <Wifi aria-hidden="true" /> : <CloudOff aria-hidden="true" />}
-      {online ? 'Online' : 'Offline'}
-    </Badge>
+    <span role="status" aria-live="polite">
+      {!online && (
+        <Badge
+          variant="outline"
+          className="gap-1.5 rounded-full border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
+          title="You are offline. Saved data is shown and changes will need a connection."
+        >
+          <CloudOff aria-hidden="true" />
+          Offline
+        </Badge>
+      )}
+    </span>
   )
 }

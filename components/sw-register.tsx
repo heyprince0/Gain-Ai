@@ -6,9 +6,13 @@ export function ServiceWorkerRegister() {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
 
+    // Only reload when an existing worker is replaced by a new version.
+    // On the very first visit there is no controller yet, and reloading
+    // would make the page flash for no reason.
+    const hadController = Boolean(navigator.serviceWorker.controller)
     let refreshing = false
     const handleControllerChange = () => {
-      if (refreshing) return
+      if (refreshing || !hadController) return
       refreshing = true
       window.location.reload()
     }

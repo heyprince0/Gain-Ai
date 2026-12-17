@@ -209,15 +209,16 @@ Return exactly this JSON structure and nothing else:
         }),
       })
 
-      if (!response.ok) throw new Error('Failed to call Gemini API')
+      const result = await response.json().catch(() => null)
 
-      const result = await response.json()
-
-      if (!result.candidates || !result.candidates[0]) {
-        throw new Error('Gemini returned empty response')
+      if (!response.ok) {
+        throw new Error(result?.error?.message || 'The AI service is not available right now. Please try again.')
       }
 
-      let rawText = result.candidates[0].content.parts[0].text
+      let rawText: string | undefined = result?.candidates?.[0]?.content?.parts?.[0]?.text
+      if (!rawText) {
+        throw new Error('The AI did not return a plan. Please try again.')
+      }
 
       // Clean any markdown fences
       rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim()
@@ -228,7 +229,15 @@ Return exactly this JSON structure and nothing else:
       if (start === -1 || end === -1) throw new Error('Invalid JSON from Gemini')
       const cleanJson = rawText.substring(start, end + 1)
 
-      const plan = JSON.parse(cleanJson) as WorkoutPlan
+      let plan: WorkoutPlan
+      try {
+        plan = JSON.parse(cleanJson) as WorkoutPlan
+      } catch {
+        throw new Error('The AI returned an incomplete plan. Please try again.')
+      }
+      if (!Array.isArray(plan.days) || plan.days.length === 0) {
+        throw new Error('The AI returned a plan with no workout days. Please try again.')
+      }
 
       // Insert workout plan
       const { data: planData, error: planError } = await supabase
@@ -241,29 +250,31 @@ Return exactly this JSON structure and nothing else:
 
       const planId = planData.id
 
-      // Create workout logs
+      // Create a log for the next occurrence of each training day (today counts).
+      // day_number uses 1 = Monday … 7 = Sunday; JavaScript uses 0 = Sunday.
       const today = new Date()
-      const dayOfWeek = today.getDay()
+      const todayJsDay = today.getDay()
+      const toLocalDateKey = (date: Date) =>
+        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
-      for (const day of plan.days) {
-        const dayNumber = day.day_number
-        const daysUntilTarget = ((dayNumber === 0 ? 7 : dayNumber) - dayOfWeek + 7) % 7
+      const logs = plan.days.map((day) => {
+        const targetJsDay = day.day_number % 7
+        const daysUntilTarget = (targetJsDay - todayJsDay + 7) % 7
         const workoutDate = new Date(today)
-        if (daysUntilTarget === 0 && dayOfWeek !== (dayNumber === 0 ? 7 : dayNumber)) {
-          workoutDate.setDate(workoutDate.getDate() + 7)
-        } else {
-          workoutDate.setDate(workoutDate.getDate() + daysUntilTarget)
-        }
-
-        const dateStr = workoutDate.toISOString().split('T')[0]
-
-        await supabase.from('workout_logs').insert({
+        workoutDate.setDate(workoutDate.getDate() + daysUntilTarget)
+        return {
           user_id: userId,
           plan_id: planId,
-          workout_date: dateStr,
-          day_name: day.day_name,
+          workout_date: toLocalDateKey(workoutDate),
+          // Same name format the dashboard card looks up
+          day_name: day.day_name.replace(/\s[A-C]$/i, '').trim(),
           completed: false,
-        })
+        }
+      })
+
+      if (logs.length > 0) {
+        const { error: logsError } = await supabase.from('workout_logs').insert(logs)
+        if (logsError) console.error('Could not create workout logs:', logsError)
       }
 
       onComplete()

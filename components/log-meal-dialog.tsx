@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Loader2, Plus } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
@@ -51,11 +51,12 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
   const [saving, setSaving] = useState(false)
 
   const getScoreColor = (score: number) => {
-    if (score >= 8) return '#00ff88'
-    if (score >= 6) return '#86efac'
-    if (score >= 4) return '#facc15'
-    if (score >= 2) return '#fb923c'
-    return '#ef4444'
+    // Mid-tone colours stay readable on both light and dark backgrounds
+    if (score >= 8) return '#16a34a'
+    if (score >= 6) return '#22a35a'
+    if (score >= 4) return '#ca8a04'
+    if (score >= 2) return '#ea580c'
+    return '#dc2626'
   }
 
   const normalizeScore = (score: number) => {
@@ -78,7 +79,15 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
     'plates': 'plates',
   }
 
-  const handleAnalyze = async () => {
+  // Close the dialog and start fresh next time it opens
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && (analyzing || saving)) return
+    if (!nextOpen) resetForm()
+    onOpenChange(nextOpen)
+  }
+
+  const handleAnalyze = async (event?: React.FormEvent) => {
+    event?.preventDefault()
     if (!online) {
       setError('Reconnect to analyze this meal.')
       return
@@ -109,7 +118,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
         }),
       })
 
-      const data = await response.json()
+      const data = await response.json().catch(() => ({ error: 'The nutrition service is not available right now.' }))
 
       if (!response.ok || data.error) {
         throw new Error(data.error || 'Failed to analyze meal')
@@ -128,6 +137,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
     if (!online || !user || !result) return
 
     setSaving(true)
+    setError(null)
     try {
       const insertObj: any = {
         user_id: user.id,
@@ -208,55 +218,69 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
     setState('input')
   }
 
-  const handleLogAnother = () => {
-    resetForm()
+  // Go back to the form with the same food so the user can adjust it
+  const handleEdit = () => {
+    setResult(null)
+    setError(null)
     setState('input')
   }
 
+  const fieldClass =
+    'w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30'
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='sm:max-w-md rounded-xl'>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className='max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md'>
         {state === 'input' ? (
-          <>
+          <form onSubmit={handleAnalyze} className='contents'>
             <DialogHeader>
-              <DialogTitle>Log a Meal</DialogTitle>
+              <DialogTitle>Log a meal</DialogTitle>
+              <DialogDescription>Describe what you ate and AI will estimate the calories and macros.</DialogDescription>
             </DialogHeader>
-            <div className='flex flex-col gap-4 py-4'>
+            <div className='flex flex-col gap-4 py-2'>
               <div>
-                <label className='mb-2 block text-sm font-medium text-foreground'>
-                  Food Item
+                <label htmlFor='log-meal-food' className='mb-1.5 block text-sm font-medium text-foreground'>
+                  What did you eat?
                 </label>
                 <input
+                  id='log-meal-food'
                   type='text'
-                  placeholder='e.g. Milk and Protein Shake'
+                  placeholder='e.g. 2 rotis with dal'
                   value={foodName}
                   onChange={(e) => setFoodName(e.target.value)}
-                  className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none'
+                  className={fieldClass}
+                  autoComplete='off'
+                  autoFocus
                 />
+                <p className='mt-1 text-xs text-muted-foreground'>You can list several foods, like &ldquo;milk and protein powder&rdquo;.</p>
               </div>
 
               <div className='grid grid-cols-2 gap-3'>
                 <div>
-                  <label className='mb-2 block text-sm font-medium text-foreground'>
-                    Quantity
+                  <label htmlFor='log-meal-quantity' className='mb-1.5 block text-sm font-medium text-foreground'>
+                    Amount
                   </label>
                   <input
+                    id='log-meal-quantity'
                     type='number'
-                    min='1'
+                    inputMode='decimal'
+                    min='0'
+                    step='any'
                     placeholder='e.g. 200'
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none'
+                    className={fieldClass}
                   />
                 </div>
                 <div>
-                  <label className='mb-2 block text-sm font-medium text-foreground'>
+                  <label htmlFor='log-meal-unit' className='mb-1.5 block text-sm font-medium text-foreground'>
                     Unit
                   </label>
                   <select
+                    id='log-meal-unit'
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none'
+                    className={fieldClass}
                   >
                     <option>grams (g)</option>
                     <option>kilograms (kg)</option>
@@ -272,23 +296,28 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
                 </div>
               </div>
 
+              {!online && (
+                <p role='status' className='text-xs text-muted-foreground'>You are offline. Reconnect to analyze a meal.</p>
+              )}
               {error && (
-                <div className='rounded-lg border border-red-500/50 bg-red-500/5 p-3'>
-                  <p className='text-xs text-red-600'>{error}</p>
-                </div>
+                <p role='alert' className='rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'>
+                  {error}
+                </p>
               )}
             </div>
 
-            <DialogFooter className='flex gap-2'>
+            <DialogFooter className='flex-row gap-2'>
               <Button
+                type='button'
                 variant='outline'
-                onClick={() => onOpenChange(false)}
+                onClick={() => handleOpenChange(false)}
+                disabled={analyzing}
                 className='flex-1 rounded-lg'
               >
                 Cancel
               </Button>
               <Button
-                onClick={handleAnalyze}
+                type='submit'
                 disabled={!online || analyzing || !foodName.trim() || !quantity}
                 className='flex-1 rounded-lg bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold hover:opacity-90'
               >
@@ -302,23 +331,24 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
                 )}
               </Button>
             </DialogFooter>
-          </>
+          </form>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Nutrition Breakdown</DialogTitle>
+              <DialogTitle>Nutrition breakdown</DialogTitle>
+              <DialogDescription>Check the estimate, then save it to today&apos;s log.</DialogDescription>
             </DialogHeader>
-            <div className='flex flex-col gap-4 py-4 max-h-[60vh] overflow-y-auto'>
+            <div className='flex flex-col gap-4 py-2'>
               {/* Individual Items */}
-              {result?.items.map((item) => (
-                <Card key={item.name} className='border-border/50'>
+              {result?.items.map((item, index) => (
+                <Card key={`${item.name}-${index}`} className='border-border/50'>
                   <CardContent className='p-4'>
                     <div className='mb-3'>
                       <p className='font-semibold text-foreground'>{item.name}</p>
                       <p className='text-xs text-muted-foreground'>{item.quantity_label}</p>
                     </div>
                     <div className='mb-3 text-sm'>
-                      <p className='font-semibold text-foreground mb-1'>{item.calories} kcal</p>
+                      <p className='font-semibold text-foreground mb-1'>{Math.round(item.calories)} kcal</p>
                     </div>
                     <div className='space-y-2'>
                       <div>
@@ -353,7 +383,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
                   <p className='mb-3 text-sm font-semibold text-foreground'>Total Nutrition</p>
                   <div className='grid grid-cols-4 gap-2 text-center mb-4'>
                     <div>
-                      <p className='text-lg font-bold text-primary'>{result?.total.calories}</p>
+                      <p className='text-lg font-bold text-primary'>{Math.round(result?.total.calories ?? 0)}</p>
                       <p className='text-[10px] font-medium uppercase text-muted-foreground'>Cal</p>
                     </div>
                     <div>
@@ -381,23 +411,30 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
                             {score}/10 — {result.health_rating}
                           </span>
                         </div>
-                        <div style={{ width: '100%', height: '10px', background: '#e5e7eb', borderRadius: '8px' }}>
-                          <div style={{ width: `${score * 10}%`, height: '100%', borderRadius: '8px', background: color, transition: 'width 0.3s ease' }} />
+                        <div className='h-2.5 w-full overflow-hidden rounded-full bg-muted'>
+                          <div className='h-full rounded-full transition-[width] duration-300' style={{ width: `${score * 10}%`, background: color }} />
                         </div>
                       </div>
                     )
                   })()}
                 </CardContent>
               </Card>
+              {error && (
+                <p role='alert' className='rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'>
+                  {error}
+                </p>
+              )}
             </div>
 
-            <DialogFooter className='flex gap-2'>
+            <DialogFooter className='flex-row gap-2'>
               <Button
+                type='button'
                 variant='outline'
-                onClick={handleLogAnother}
+                onClick={handleEdit}
+                disabled={saving}
                 className='flex-1 rounded-lg'
               >
-                Log Another
+                Edit
               </Button>
               <Button
                 onClick={handleSave}
@@ -410,7 +447,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
                     Saving...
                   </>
                 ) : (
-                  'Save to Dashboard'
+                  'Save meal'
                 )}
               </Button>
             </DialogFooter>

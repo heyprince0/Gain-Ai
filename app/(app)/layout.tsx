@@ -8,7 +8,7 @@ import { ServiceWorkerRegister } from "@/components/sw-register"
 import "../globals.css"
 import "@/lib/pwa-install"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" })
 
 export const metadata: Metadata = {
   title: "GainAI | Personal Fitness",
@@ -18,12 +18,26 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#ffffff" }, { media: "(prefers-color-scheme: dark)", color: "#1a1a2e" }],
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#ffffff" }, { media: "(prefers-color-scheme: dark)", color: "#16181d" }],
+  viewportFit: "cover",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" suppressHydrationWarning className="bg-background"><body className={`${inter.variable} font-sans antialiased`}><ServiceWorkerRegister /><AuthProvider><ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange><BottomNavProvider><AuthLayout>{children}</AuthLayout></BottomNavProvider></ThemeProvider></AuthProvider></body></html>
+  return (
+    <html lang="en" suppressHydrationWarning className={`${inter.variable} bg-background`}>
+      <body className="font-sans antialiased">
+        <ServiceWorkerRegister />
+        <AuthProvider>
+          <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
+            <BottomNavProvider>
+              <AuthLayout>{children}</AuthLayout>
+            </BottomNavProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </body>
+    </html>
+  )
 }

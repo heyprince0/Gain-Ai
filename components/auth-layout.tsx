@@ -19,10 +19,13 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
     if (!loading && user && isHomePage) router.replace('/dashboard')
   }, [user, loading, isHomePage, router])
 
-  if (loading || (!loading && !!user && isHomePage)) {
+  const waitingForProfile = !!user && isProtectedRoute && profileLoading
+
+  if (loading || (!!user && isHomePage) || waitingForProfile) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-label="Loading" />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background" role="status" aria-live="polite">
+        <div className="size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true" />
+        <span className="text-sm text-muted-foreground">Loading GainAI…</span>
       </div>
     )
   }
