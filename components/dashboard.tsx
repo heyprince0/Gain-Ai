@@ -1,13 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Activity, TrendingUp, Flame, Target, Calendar, Loader as Loader2, User, Dumbbell, Zap, Plus, Utensils, Clock } from 'lucide-react'
+import { Activity, Flame, Target, Dumbbell, Plus, Utensils, Clock, ScanLine, Sparkles } from 'lucide-react'
+import Link from 'next/link'
 import { Card, CardContent } from '@/components/ui/card'
-import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { supabaseBrowser as supabase } from '@/lib/supabase-browser'
 import { useAuth } from '@/lib/auth-context'
 import { TodayWorkoutCard } from '@/components/today-workout-card'
@@ -140,6 +139,8 @@ export function Dashboard() {
   const [yesterdayFuelScore, setYesterdayFuelScore] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [workoutProfile, setWorkoutProfile] = useState<{ body_fat_percent?: number } | null>(null)
+  // Bumped after a new plan is saved so the workout card loads it again
+  const [workoutCardKey, setWorkoutCardKey] = useState(0)
 
   const displayName = profile?.name ||
     user?.user_metadata?.full_name ||
@@ -224,11 +225,12 @@ export function Dashboard() {
   }
 
   const getScoreColor = (score: number) => {
-    if (score >= 8) return '#00ff88'
-    if (score >= 6) return '#86efac'
-    if (score >= 4) return '#facc15'
-    if (score >= 2) return '#fb923c'
-    return '#ef4444'
+    // Mid-tone colours stay readable on both light and dark backgrounds
+    if (score >= 8) return '#16a34a'
+    if (score >= 6) return '#22a35a'
+    if (score >= 4) return '#ca8a04'
+    if (score >= 2) return '#ea580c'
+    return '#dc2626'
   }
 
   const normalizeScore = (score: number) => {
@@ -366,7 +368,7 @@ export function Dashboard() {
           .from('workout_profiles')
           .select('body_fat_percent')
           .eq('user_id', user.id)
-          .single()
+          .maybeSingle()
 
         if (workoutProfileData) {
           setWorkoutProfile(workoutProfileData)
@@ -442,19 +444,20 @@ export function Dashboard() {
   const streak = calculateStreakFromScans(foodScans, todayScans.length > 0)
 
   if (loading) {
-    return (
-      <div className='flex min-h-screen items-center justify-center'>
-        <Loader2 className='h-8 w-8 animate-spin text-primary' />
-      </div>
-    )
+    return <DashboardSkeleton />
   }
 
   if (!profile) {
     return (
-      <div className='flex min-h-screen items-center justify-center'>
-        <div className='text-center'>
-          <h2 className='text-xl font-semibold text-foreground mb-2'>Complete your profile</h2>
-          <p className='text-muted-foreground'>Please set up your profile to start tracking your fitness journey.</p>
+      <div className='flex min-h-[60vh] items-center justify-center px-4'>
+        <div className='max-w-sm text-center'>
+          <h2 className='mb-2 text-xl font-semibold text-foreground'>We couldn&apos;t load your profile</h2>
+          <p className='mb-5 text-sm text-muted-foreground'>
+            Check your connection and try again. If you are offline, open the dashboard once while online so it can be saved for later.
+          </p>
+          <Button onClick={() => window.location.reload()} variant='outline' className='rounded-xl'>
+            Try again
+          </Button>
         </div>
       </div>
     )
@@ -463,7 +466,17 @@ export function Dashboard() {
   const calPercent = profile.calorie_goal
     ? Math.round((todayStats.calories / profile.calorie_goal) * 100)
     : 0
+  const caloriesEaten = Math.round(todayStats.calories)
+  const caloriesLeft = Math.max(0, Math.round(profile.calorie_goal - todayStats.calories))
+  const overGoal = todayStats.calories > profile.calorie_goal
+  // The arc is a half circle of radius 80, so its length is π × 80
+  const ARC_LENGTH = Math.PI * 80
+  const arcFill = (Math.min(calPercent, 100) / 100) * ARC_LENGTH
   const scannedToday = todayScans.length > 0
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
+  const firstName = String(displayName).split(' ')[0]
 
   // ✅ Body fat percent for the workout planner
   const bodyFatPercent = bodyScan?.body_fat_percent ?? workoutProfile?.body_fat_percent ?? undefined
@@ -471,100 +484,119 @@ export function Dashboard() {
   return (
     <div className='mx-auto max-w-2xl w-full px-4 py-6 pb-24'>
       {/* Personal dashboard header */}
-      <div className='mb-8 flex items-start justify-between gap-3'>
-        <div>
-          <h1 className='text-3xl font-bold tracking-tight text-foreground'>
-            Welcome, {displayName}
+      <div className='mb-6 flex items-start justify-between gap-3'>
+        <div className='min-w-0'>
+          <p className='text-sm text-muted-foreground'>{todayLabel}</p>
+          <h1 className='mt-1 truncate text-2xl font-bold tracking-tight text-foreground sm:text-3xl'>
+            {greeting}, {firstName}
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Today's fitness overview
-          </p>
         </div>
-
+        <div
+          className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${
+            scannedToday
+              ? 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+              : 'border-border bg-muted/50 text-muted-foreground'
+          }`}
+          title={streak > 0 && !scannedToday ? 'Log a meal today to keep your streak' : 'Days in a row with a logged meal'}
+        >
+          <Flame className='h-4 w-4' aria-hidden='true' />
+          <span className='font-semibold'>{streak}</span>
+          <span className='sr-only sm:not-sr-only'>day{streak === 1 ? '' : 's'}</span>
+        </div>
       </div>
 
-      {/* Streak Strip */}
-      <div className='flex items-center gap-2 mb-3 text-sm'>
-        <Flame className={`h-4 w-4 flex-shrink-0 ${todayScans.length > 0 ? 'text-red-500' : 'text-muted-foreground'}`} />
-        <span className='font-semibold text-foreground'>
-          {streak} day{streak === 1 ? '' : 's'} streak
-        </span>
-        {streak > 0 && !scannedToday && (
-          <Badge
-            className='rounded-full border-0 bg-red-500/20 px-2 py-0.5 text-[10px] text-red-500'
-            variant='secondary'
-          >
-            At risk
-          </Badge>
-        )}
-      </div>
+      {streak > 0 && !scannedToday && (
+        <p className='-mt-3 mb-5 text-xs text-orange-600 dark:text-orange-400'>
+          Your {streak}-day streak is at risk. Log a meal today to keep it going.
+        </p>
+      )}
 
       {/* Today's Workout Card - with AI button for new users */}
       <div className="mb-6">
         <TodayWorkoutCard
+          key={workoutCardKey}
           userId={user?.id ?? ''}
           onCreatePlan={() => setShowPlanner(true)}
         />
-        
-        {/* 🔥 AI Button for new users who haven't created a workout yet */}
+
+        {/* Prompt for users who don't have a workout plan yet */}
         {!hasWorkoutPlan && (
-          <div className="mt-3">
-            <Button
-              onClick={() => setShowPlanner(true)}
-              className="w-full rounded-xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold hover:shadow-lg hover:shadow-[#00ff88]/30 transition-all"
-            >
-              <Dumbbell className="mr-2 h-4 w-4" />
-              Create Workout Plan ✨
-            </Button>
-          </div>
+          <Card className='rounded-2xl border-dashed border-primary/40 bg-primary/5'>
+            <CardContent className='flex flex-col gap-4 p-5 sm:flex-row sm:items-center'>
+              <span className='grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary'>
+                <Dumbbell className='h-5 w-5' aria-hidden='true' />
+              </span>
+              <div className='flex-1'>
+                <p className='font-semibold text-foreground'>Get your weekly workout plan</p>
+                <p className='mt-0.5 text-sm text-muted-foreground'>Answer a few quick questions and AI builds a plan around your goals.</p>
+              </div>
+              <Button
+                onClick={() => setShowPlanner(true)}
+                className='rounded-xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] font-semibold text-black transition-all hover:shadow-lg hover:shadow-[#00ff88]/30'
+              >
+                <Sparkles className='mr-2 h-4 w-4' aria-hidden='true' />
+                Create plan
+              </Button>
+            </CardContent>
+          </Card>
         )}
       </div>
 
       {/* Main Arc Calorie Gauge Card */}
-      <Card className='rounded-2xl border-border/50 mb-6 bg-gradient-to-br from-card to-card/80'>
-        <CardContent className='p-8'>
+      <Card className='mb-4 rounded-2xl border-border/50'>
+        <CardContent className='p-6 sm:p-8'>
           <div className='flex flex-col items-center'>
-            <p className='text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-6'>
-              Calorie Summary
+            <p className='mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground'>
+              Calories today
             </p>
-            
-            {/* Arc Gauge SVG */}
-            <svg viewBox='0 0 200 120' className='w-full max-w-sm mb-6' style={{ height: 'auto' }}>
-              <path
-                d='M 20 100 A 80 80 0 0 1 180 100'
-                stroke='currentColor'
-                strokeWidth='8'
-                fill='none'
-                className='text-muted/20'
-                strokeLinecap='round'
-              />
-              <path
-                d='M 20 100 A 80 80 0 0 1 180 100'
-                stroke='#00ff88'
-                strokeWidth='8'
-                fill='none'
-                strokeDasharray={`${(calPercent / 100) * 251.33} 251.33`}
-                strokeLinecap='round'
-                opacity='0.8'
-              />
-            </svg>
 
-            <div className='text-center'>
-              <div className='text-4xl font-bold text-foreground mb-1'>
-                {profile.calorie_goal - todayStats.calories < 0 
-                  ? 0 
-                  : Math.round(profile.calorie_goal - todayStats.calories)}
+            {/* Arc gauge with the number in the middle */}
+            <div className='relative w-full max-w-xs'>
+              <svg viewBox='0 0 200 110' className='h-auto w-full' role='img' aria-label={`${caloriesEaten} of ${profile.calorie_goal} kcal eaten`}>
+                <path
+                  d='M 20 100 A 80 80 0 0 1 180 100'
+                  stroke='currentColor'
+                  strokeWidth='12'
+                  fill='none'
+                  className='text-muted'
+                  strokeLinecap='round'
+                />
+                {arcFill > 0 && (
+                  <path
+                    d='M 20 100 A 80 80 0 0 1 180 100'
+                    stroke={overGoal ? '#f97316' : '#00cc6a'}
+                    strokeWidth='12'
+                    fill='none'
+                    strokeDasharray={`${arcFill} ${ARC_LENGTH}`}
+                    strokeLinecap='round'
+                    className='transition-[stroke-dasharray] duration-700 ease-out motion-reduce:transition-none'
+                  />
+                )}
+              </svg>
+              <div className='absolute inset-x-0 bottom-0 text-center'>
+                <div className='text-4xl font-bold tabular-nums text-foreground'>
+                  {overGoal ? Math.round(todayStats.calories - profile.calorie_goal) : caloriesLeft}
+                </div>
+                <p className='text-xs text-muted-foreground'>{overGoal ? 'kcal over goal' : 'kcal left'}</p>
               </div>
-              <p className='text-xs text-muted-foreground mb-4'>
-                kcal left ({todayStats.calories} of {profile.calorie_goal})
-              </p>
+            </div>
+
+            <div className='mt-5 grid w-full max-w-xs grid-cols-2 divide-x divide-border text-center'>
+              <div>
+                <p className='text-lg font-semibold tabular-nums text-foreground'>{caloriesEaten}</p>
+                <p className='text-xs text-muted-foreground'>Eaten</p>
+              </div>
+              <div>
+                <p className='text-lg font-semibold tabular-nums text-foreground'>{profile.calorie_goal}</p>
+                <p className='text-xs text-muted-foreground'>Goal</p>
+              </div>
             </div>
           </div>
         </CardContent>
       </Card>
 
       {/* Macro Chips - Grid */}
-      <div className='grid grid-cols-3 gap-3 mb-6'>
+      <div className='mb-4 grid grid-cols-3 gap-3'>
         <MacroChip 
           label='Protein' 
           current={Math.round(todayStats.protein)} 
@@ -589,20 +621,22 @@ export function Dashboard() {
       </div>
 
       {/* Body Stats and Fuel Score Row */}
-      <div className='grid grid-cols-2 gap-3 mb-6'>
+      <div className='mb-6 grid grid-cols-2 gap-3'>
         <Card className='rounded-2xl border-border/50'>
           <CardContent className='p-4'>
             <div className='flex items-center gap-2 mb-2'>
               <Activity className='h-4 w-4 text-primary' />
               <span className='text-xs font-semibold uppercase tracking-wider text-muted-foreground'>Body</span>
             </div>
-            {bodyScan?.body_fat != null ? (
+            {(bodyScan?.body_fat ?? bodyScan?.body_fat_percent) != null ? (
               <div className='flex items-baseline gap-1'>
-                <span className='text-2xl font-bold text-foreground'>{bodyScan.body_fat}%</span>
-                <span className='text-xs text-muted-foreground'>fat</span>
+                <span className='text-xl font-bold text-foreground'>{bodyScan?.body_fat ?? bodyScan?.body_fat_percent}%</span>
+                <span className='text-xs text-muted-foreground'>body fat</span>
               </div>
             ) : (
-              <span className='text-sm text-muted-foreground'>No scan yet</span>
+              <Link href='/body-scanner' className='text-sm font-medium text-primary hover:underline'>
+                Take a body scan
+              </Link>
             )}
             {bodyScan?.body_type && (
               <Badge
@@ -622,14 +656,22 @@ export function Dashboard() {
         />
       </div>
 
-      {/* Action Button */}
-      <button
-        onClick={() => setShowLogMeal(true)}
-        className='w-full mb-6 py-3 bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold rounded-2xl text-sm flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-[#00ff88]/30 transition-all'
-      >
-        <Plus className='h-5 w-5' />
-        Log a Meal
-      </button>
+      {/* Meal actions */}
+      <div className='mb-6 grid grid-cols-2 gap-3'>
+        <Button
+          onClick={() => setShowLogMeal(true)}
+          className='h-12 rounded-2xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] font-semibold text-black transition-all hover:shadow-lg hover:shadow-[#00ff88]/30'
+        >
+          <Plus className='h-5 w-5' aria-hidden='true' />
+          Log a meal
+        </Button>
+        <Button asChild variant='outline' className='h-12 rounded-2xl font-semibold'>
+          <Link href='/food-scanner'>
+            <ScanLine className='h-5 w-5' aria-hidden='true' />
+            Scan a photo
+          </Link>
+        </Button>
+      </div>
 
       {/* Today's Meals List */}
       {todayScans.length > 0 && (
@@ -662,7 +704,7 @@ export function Dashboard() {
                       </div>
                       <div className='text-right'>
                         <div className='text-sm font-semibold text-foreground mb-1'>
-                          {scan.calories ?? 0} kcal
+                          {Math.round(scan.calories ?? 0)} kcal
                         </div>
                         <div className='inline-flex items-center gap-1 px-2 py-1 rounded-lg' style={{ background: `${color}15` }}>
                           <span className='text-xs font-semibold' style={{ color }}>
@@ -693,22 +735,31 @@ export function Dashboard() {
       {todayScans.length === 0 && (
         <Card className='rounded-2xl border-border/50 mb-6'>
           <CardContent className='p-8 text-center'>
-            <Utensils className='h-8 w-8 text-muted-foreground/30 mx-auto mb-3 opacity-30' />
-            <p className='text-sm text-muted-foreground'>No meals scanned today</p>
-            <p className='text-xs text-muted-foreground mt-1'>Start by logging your first meal</p>
+            <span className='mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground'>
+              <Utensils className='h-6 w-6' aria-hidden='true' />
+            </span>
+            <p className='text-sm font-medium text-foreground'>No meals logged today</p>
+            <p className='mt-1 text-xs text-muted-foreground'>Type what you ate or scan a photo to track your calories and macros.</p>
           </CardContent>
         </Card>
       )}
 
       {showPlanner && user && (
-        <div className='fixed inset-0 z-[10000] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 sm:p-4'>
-          <div className='w-full max-w-lg sm:rounded-2xl rounded-none sm:max-h-[90vh] max-h-screen overflow-y-auto bg-background border border-border'>
+        <div
+          role='dialog'
+          aria-modal='true'
+          aria-label='Workout planner'
+          className='fixed inset-0 z-50 flex items-end justify-center bg-background/80 backdrop-blur-sm sm:items-center sm:p-4'
+        >
+          <div className='max-h-[100dvh] w-full max-w-lg overflow-y-auto border border-border bg-background shadow-2xl sm:max-h-[90vh] sm:rounded-2xl'>
             <WorkoutPlannerForm
               userId={user.id}
               existingBodyFat={bodyFatPercent}
+              onClose={() => setShowPlanner(false)}
               onComplete={() => {
                 setShowPlanner(false)
-                window.location.reload()
+                setHasWorkoutPlan(true)
+                setWorkoutCardKey((key) => key + 1)
               }}
             />
           </div>
@@ -721,6 +772,26 @@ export function Dashboard() {
         onMealSaved={refetchData}
       />
 
+    </div>
+  )
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className='mx-auto w-full max-w-2xl px-4 py-6 pb-24' aria-busy='true' aria-label='Loading your dashboard'>
+      <Skeleton className='mb-2 h-4 w-40' />
+      <Skeleton className='mb-6 h-8 w-56' />
+      <Skeleton className='mb-6 h-28 w-full rounded-2xl' />
+      <Skeleton className='mb-4 h-64 w-full rounded-2xl' />
+      <div className='mb-4 grid grid-cols-3 gap-3'>
+        <Skeleton className='h-24 rounded-2xl' />
+        <Skeleton className='h-24 rounded-2xl' />
+        <Skeleton className='h-24 rounded-2xl' />
+      </div>
+      <div className='grid grid-cols-2 gap-3'>
+        <Skeleton className='h-24 rounded-2xl' />
+        <Skeleton className='h-24 rounded-2xl' />
+      </div>
     </div>
   )
 }
@@ -743,20 +814,22 @@ function MacroChip({
   return (
     <Card className='rounded-2xl border-border/50'>
       <CardContent className='p-3'>
-        <div className='flex items-center justify-between mb-2'>
-          <div style={{ color }} className='opacity-80'>
-            <Icon size={18} strokeWidth={2} />
-          </div>
+        <div className='mb-2 flex items-center justify-between'>
           <span className='text-xs font-semibold text-muted-foreground'>{label}</span>
+          <div style={{ color }} aria-hidden='true'>
+            <Icon size={16} strokeWidth={2} />
+          </div>
         </div>
         <div className='mb-2'>
-          <p className='text-lg font-bold text-foreground'>
+          <p className='text-lg font-bold tabular-nums text-foreground'>
             {current}
-            <span className='text-xs text-muted-foreground ml-0.5'>g</span>
+            <span className='ml-0.5 text-xs text-muted-foreground'>g</span>
           </p>
           <p className='text-xs text-muted-foreground'>of {goal}g</p>
         </div>
-        <Progress value={Math.min(percent, 100)} className='h-1.5' />
+        <div className='h-1.5 w-full overflow-hidden rounded-full bg-muted' role='progressbar' aria-label={`${label} progress`} aria-valuenow={Math.min(percent, 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div className='h-full rounded-full transition-[width] duration-500' style={{ width: `${Math.min(percent, 100)}%`, backgroundColor: color }} />
+        </div>
       </CardContent>
     </Card>
   )

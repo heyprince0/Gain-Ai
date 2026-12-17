@@ -11,6 +11,7 @@ import { User, Target, Moon, Sun, Dumbbell, Loader2, CalendarDays, LogOut } from
 import { WorkoutPlannerForm } from '@/components/workout-planner-form'
 import { getOfflineContent } from '@/lib/offline-storage'
 import { useNetworkStatus } from '@/lib/use-network-status'
+import { calculateNutritionGoals } from '@/lib/nutrition-goals'
 
 const cleanName = (name: string) => name.replace(/\s[A-C]$/i, '').trim()
 const dayAbbreviations = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -121,7 +122,7 @@ export function ProfileContent() {
           .from('workout_profiles')
           .select('*')
           .eq('user_id', user.id)
-          .single()
+          .maybeSingle()
 
         if (workoutData) {
           setWorkoutProfile(workoutData)
@@ -134,7 +135,7 @@ export function ProfileContent() {
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .limit(1)
-          .single()
+          .maybeSingle()
 
         if (planError && planError.code !== 'PGRST116') {
           console.error('Error fetching weekly plan:', planError)
@@ -155,26 +156,6 @@ export function ProfileContent() {
     return () => window.removeEventListener('online', fetchProfile)
   }, [user])
 
-  const calculateGoals = (age: number, weight: number, height: number, goal: string, gender: string) => {
-    const bmrConstant = gender === 'Male' ? 5 : -161
-    const bmr = (10 * weight) + (6.25 * height) - (5 * age) + bmrConstant
-    const tdee = Math.round(bmr * 1.55)
-    let calories = goal === 'lose' ? tdee - 500 : goal === 'gain' ? tdee + 300 : tdee
-    const protein = Math.round(weight * (goal === 'gain' ? 2.2 : goal === 'lose' ? 2.0 : 1.8))
-    const fat = Math.round((calories * 0.25) / 9)
-    const carbs = Math.round((calories - protein * 4 - fat * 9) / 4)
-    const fiber = Math.round((calories / 1000) * 14)
-    return {
-      calorie_goal: calories,
-      protein_goal: protein,
-      carbs_goal: Math.max(carbs, 50),
-      fat_goal: fat,
-      fiber_goal: fiber,
-      bmr: Math.round(bmr),
-      tdee,
-    }
-  }
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!online) return
@@ -193,7 +174,7 @@ export function ProfileContent() {
         return
       }
 
-      const goals = calculateGoals(age, weight, height, form.goal, form.gender)
+      const goals = calculateNutritionGoals(age, weight, height, form.goal, form.gender)
 
       const { error: err } = await supabase
         .from('profiles')
@@ -545,11 +526,17 @@ export function ProfileContent() {
       </Card>
 
       {showPlanner && user && (
-        <div className='fixed inset-0 z-[10000] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 sm:p-4'>
-          <div className='w-full max-w-lg sm:rounded-2xl rounded-none sm:max-h-[90vh] max-h-screen overflow-y-auto bg-background border border-border'>
+        <div
+          role='dialog'
+          aria-modal='true'
+          aria-label='Workout planner'
+          className='fixed inset-0 z-50 flex items-end justify-center bg-background/80 backdrop-blur-sm sm:items-center sm:p-4'
+        >
+          <div className='max-h-[100dvh] w-full max-w-lg overflow-y-auto border border-border bg-background shadow-2xl sm:max-h-[90vh] sm:rounded-2xl'>
             <WorkoutPlannerForm
               userId={user.id}
               existingBodyFat={workoutProfile?.body_fat_percent}
+              onClose={() => setShowPlanner(false)}
               onComplete={() => {
                 setShowPlanner(false)
                 window.location.reload()

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { extractJsonObject, getGeminiText } from "@/lib/gemini"
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -54,6 +55,8 @@ export async function POST(request: Request) {
         ],
         generationConfig: {
           maxOutputTokens: 12000,
+          // Ask Gemini for plain JSON so there is no text around it
+          responseMimeType: "application/json",
         },
       }),
     })
@@ -68,18 +71,19 @@ export async function POST(request: Request) {
       )
     }
 
-    if (!data.candidates?.[0]?.content?.parts?.[0]?.text) {
+    const rawText = getGeminiText(data)
+    if (!rawText) {
       return NextResponse.json(
         { error: "No response from nutrition analysis" },
         { status: 400 }
       )
     }
 
-    const rawText = data.candidates[0].content.parts[0].text
-    const cleanText = rawText.replace(/```json|```/g, "").trim()
+    const cleanText = extractJsonObject(rawText)
 
     let parsed: any
     try {
+      if (!cleanText) throw new Error("No JSON object in the answer")
       parsed = JSON.parse(cleanText)
     } catch (parseError) {
       console.error("JSON parse error:", parseError, "Raw text:", rawText)

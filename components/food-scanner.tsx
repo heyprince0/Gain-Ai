@@ -323,8 +323,8 @@ Health score rules for fitness goals (1–10 whole numbers):
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 lg:px-6">
-      <div className="mb-8">
+    <div className="mx-auto max-w-4xl px-4 py-6 lg:px-6 lg:py-10">
+      <div className="mb-6">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">
           Food Scanner
         </h1>
@@ -347,29 +347,23 @@ Health score rules for fitness goals (1–10 whole numbers):
                     {preparing ? "Preparing your photo..." : "Upload food photo"}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {preparing ? "This takes a couple of seconds for big photos" : "JPG, PNG up to 10MB"}
+                    {preparing ? "This takes a couple of seconds for big photos" : "Good light and the whole plate in view give the best results"}
                   </p>
                 </div>
-                <div className="flex gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="rounded-lg"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="mr-2 h-3.5 w-3.5" />
-                    Upload Image
-                  </Button>
-                  <label className="inline-flex items-center justify-center gap-2 rounded-lg border border-input bg-background px-3 h-8 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors whitespace-nowrap">
-                    <Camera className="mr-2 h-3.5 w-3.5" />
-                    Take Photo
+                <div className="flex w-full max-w-xs flex-col gap-2 sm:flex-row">
+                  <label className="inline-flex h-11 w-full cursor-pointer sm:flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] px-4 text-sm font-semibold text-black transition-shadow hover:shadow-lg hover:shadow-[#00ff88]/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2">
+                    <Camera className="h-4 w-4" aria-hidden="true" />
+                    Take photo
                     <input
                       type="file"
                       accept="image/*"
                       capture="environment"
                       className="sr-only"
+                      disabled={preparing}
                       onChange={(e) => {
-                        const file = e.target.files?.[0]
+                        const input = e.target
+                        const file = input.files?.[0]
+                        input.value = ""
                         if (!file) return
                         setError(null)
                         setAnalysis(null)
@@ -381,6 +375,15 @@ Health score rules for fitness goals (1–10 whole numbers):
                       }}
                     />
                   </label>
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full rounded-xl sm:flex-1"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={preparing}
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    Upload
+                  </Button>
                 </div>
                 <input
                   ref={fileInputRef}

@@ -3,47 +3,30 @@
 import { useState } from 'react'
 import { supabaseBrowser as supabase } from '@/lib/supabase-browser'
 import { useAuth } from '@/lib/auth-context'
+import { calculateNutritionGoals, type FitnessGoal } from '@/lib/nutrition-goals'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Loader2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Dumbbell, Loader2, Scale, TrendingDown } from 'lucide-react'
 
+// Number fields are kept as strings so the user can clear them while typing
 interface ProfileFormData {
   fullName: string
-  age: number
-  weight: number
-  goal: 'lose' | 'maintain' | 'gain'
+  age: string
+  weight: string
+  height: string
+  goal: FitnessGoal
   gender: string
 }
 
-function calculateGoals(age: number, weight: number, height: number, goal: string, gender: string) {
-  const bmrConstant = gender === 'Male' ? 5 : -161
-  const bmr = 10 * weight + 6.25 * height - 5 * age + bmrConstant
-  const tdee = Math.round(bmr * 1.55)
+const GOALS: { value: FitnessGoal; label: string; hint: string; icon: typeof Scale }[] = [
+  { value: 'lose', label: 'Lose weight', hint: 'Gentle calorie deficit', icon: TrendingDown },
+  { value: 'maintain', label: 'Stay fit', hint: 'Keep your weight steady', icon: Scale },
+  { value: 'gain', label: 'Build muscle', hint: 'Small calorie surplus', icon: Dumbbell },
+]
 
-  let calories: number
-  if (goal === 'lose') {
-    calories = tdee - 500
-  } else if (goal === 'gain') {
-    calories = tdee + 300
-  } else {
-    calories = tdee
-  }
-
-  const protein = Math.round(weight * (goal === 'gain' ? 2.2 : goal === 'lose' ? 2.0 : 1.8))
-  const fat = Math.round((calories * 0.25) / 9)
-  const carbs = Math.round((calories - protein * 4 - fat * 9) / 4)
-  const fiber = Math.round((calories / 1000) * 14)
-
-  return {
-    bmr: Math.round(bmr),
-    tdee,
-    calorie_goal: calories,
-    protein_goal: protein,
-    carbs_goal: Math.max(carbs, 50),
-    fat_goal: fat,
-    fiber_goal: fiber,
-  }
-}
+const inputClass =
+  'w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30'
 
 export function ProfileSetup() {
   const { user, refreshProfile } = useAuth()
@@ -51,169 +34,192 @@ export function ProfileSetup() {
   const [error, setError] = useState<string | null>(null)
   const [formData, setFormData] = useState<ProfileFormData>({
     fullName: '',
-    age: 25,
-    weight: 70,
+    age: '',
+    weight: '',
+    height: '',
     goal: 'maintain',
     gender: '',
   })
-  const [height, setHeight] = useState('')
+
+  const update = (updates: Partial<ProfileFormData>) => setFormData((prev) => ({ ...prev, ...updates }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
     setError(null)
 
+    const age = parseInt(formData.age, 10)
+    const weight = parseFloat(formData.weight)
+    const height = parseFloat(formData.height)
+
+    if (!formData.fullName.trim()) return setError('Please enter your name.')
+    if (!Number.isFinite(age) || age < 13 || age > 120) return setError('Please enter an age between 13 and 120.')
+    if (!Number.isFinite(weight) || weight < 30 || weight > 300) return setError('Please enter a weight between 30 and 300 kg.')
+    if (!Number.isFinite(height) || height < 100 || height > 250) return setError('Please enter a height between 100 and 250 cm.')
+
+    setLoading(true)
     try {
-      if (!user) throw new Error('User not authenticated')
+      if (!user) throw new Error('Your session has ended. Please sign in again.')
 
-      // Save personal details and calculate nutrition targets for the new account.
-      const heightInCm = parseFloat(height)
-      const goals = calculateGoals(formData.age, formData.weight, heightInCm, formData.goal, formData.gender)
+      const goals = calculateNutritionGoals(age, weight, height, formData.goal, formData.gender)
 
-      const { error: upsertError } = await supabase
-        .from('profiles')
-        .upsert(
-          {
-            id: user.id,
-            name: formData.fullName,
-            age: parseInt(formData.age.toString()),
-            weight: parseFloat(formData.weight.toString()),
-            height: heightInCm,
-            goal: formData.goal,
-            gender: formData.gender || null,
-            bmr: goals.bmr,
-            tdee: goals.tdee,
-            calorie_goal: goals.calorie_goal,
-            protein_goal: goals.protein_goal,
-            carbs_goal: goals.carbs_goal,
-            fat_goal: goals.fat_goal,
-            fiber_goal: goals.fiber_goal,
-          },
-          { onConflict: 'id' }
-        )
+      const { error: upsertError } = await supabase.from('profiles').upsert(
+        {
+          id: user.id,
+          name: formData.fullName.trim(),
+          age,
+          weight,
+          height,
+          goal: formData.goal,
+          gender: formData.gender || null,
+          ...goals,
+        },
+        { onConflict: 'id' }
+      )
 
       if (upsertError) throw upsertError
 
-      // Refresh the profile so onboarding can finish.
+      // Refresh the profile so onboarding can finish
       await refreshProfile()
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to setup profile'
-      setError(errorMsg)
+      setError(err instanceof Error ? err.message : 'Could not save your details. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className='flex min-h-screen items-center justify-center bg-gradient-to-b from-background to-muted p-4'>
-      <Card className='w-full max-w-md border-border/50'>
+    <main className='flex min-h-screen items-center justify-center bg-gradient-to-b from-background to-muted p-4'>
+      <Card className='w-full max-w-md border-border/50 shadow-xl shadow-primary/5'>
         <CardHeader className='space-y-2 text-center'>
-          <CardTitle className='text-2xl'>Personal details</CardTitle>
-          <CardDescription>Step 3 of 3 · Help us personalize your fitness journey</CardDescription>
+          <p className='text-xs font-medium uppercase tracking-wider text-primary'>Last step</p>
+          <CardTitle className='text-2xl'>Tell us about you</CardTitle>
+          <CardDescription>We use this to set your daily calorie and protein goals. You can change it later in your profile.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className='space-y-4'>
-            {/* Full Name */}
+          <form onSubmit={handleSubmit} className='space-y-5' noValidate>
             <div>
-              <label className='block text-sm font-medium text-foreground mb-1'>Full Name</label>
+              <label htmlFor='setup-name' className='mb-1.5 block text-sm font-medium text-foreground'>Your name</label>
               <input
+                id='setup-name'
                 type='text'
+                autoComplete='name'
                 value={formData.fullName}
-                onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder-muted-foreground focus:border-primary focus:outline-none'
-                placeholder='Your name'
+                onChange={(e) => update({ fullName: e.target.value })}
+                className={inputClass}
+                placeholder='e.g. Alex'
                 required
               />
             </div>
 
-            {/* Gender */}
-            <div>
-              <label className='block text-sm font-medium text-foreground mb-1'>Gender</label>
-              <select
-                value={formData.gender}
-                onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm'
-              >
-                <option value=''>Prefer not to say</option>
-                <option value='Male'>Male</option>
-                <option value='Female'>Female</option>
-                <option value='Other'>Other</option>
-              </select>
-            </div>
+            <fieldset>
+              <legend className='mb-1.5 block text-sm font-medium text-foreground'>Your goal</legend>
+              <div className='grid grid-cols-3 gap-2'>
+                {GOALS.map(({ value, label, hint, icon: Icon }) => {
+                  const selected = formData.goal === value
+                  return (
+                    <label
+                      key={value}
+                      className={cn(
+                        'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border p-3 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+                        selected ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted/60'
+                      )}
+                    >
+                      <input
+                        type='radio'
+                        name='goal'
+                        value={value}
+                        checked={selected}
+                        onChange={() => update({ goal: value })}
+                        className='sr-only'
+                      />
+                      <Icon className={cn('h-5 w-5', selected ? 'text-primary' : 'text-muted-foreground')} aria-hidden='true' />
+                      <span className='text-xs font-semibold leading-tight text-foreground'>{label}</span>
+                      <span className='hidden text-[10px] leading-tight text-muted-foreground sm:block'>{hint}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
 
-            {/* Age, Weight */}
-            <div className='grid grid-cols-2 gap-3'>
+            <div className='grid grid-cols-3 gap-3'>
               <div>
-                <label className='block text-sm font-medium text-foreground mb-1'>Age</label>
+                <label htmlFor='setup-age' className='mb-1.5 block text-sm font-medium text-foreground'>Age</label>
                 <input
+                  id='setup-age'
                   type='number'
+                  inputMode='numeric'
                   value={formData.age}
-                  onChange={(e) => setFormData({ ...formData, age: parseInt(e.target.value) })}
-                  className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm'
+                  onChange={(e) => update({ age: e.target.value })}
+                  className={inputClass}
+                  placeholder='25'
                   min='13'
                   max='120'
                   required
                 />
               </div>
               <div>
-                <label className='block text-sm font-medium text-foreground mb-1'>Weight (kg)</label>
+                <label htmlFor='setup-weight' className='mb-1.5 block text-sm font-medium text-foreground'>Weight <span className='font-normal text-muted-foreground'>kg</span></label>
                 <input
+                  id='setup-weight'
                   type='number'
+                  inputMode='decimal'
                   value={formData.weight}
-                  onChange={(e) => setFormData({ ...formData, weight: parseFloat(e.target.value) })}
-                  className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm'
+                  onChange={(e) => update({ weight: e.target.value })}
+                  className={inputClass}
+                  placeholder='70'
                   min='30'
                   step='0.1'
                   required
                 />
               </div>
-            </div>
-
-            {/* Height */}
-            <div>
-              <label className='block text-sm font-medium text-foreground mb-1'>Height (cm)</label>
-              <input
-                type='number'
-                placeholder='Height in cm (e.g. 175)'
-                min='100'
-                max='250'
-                value={height}
-                onChange={(e) => setHeight(e.target.value)}
-                className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm'
-                required
-              />
-            </div>
-
-            {/* Fitness Goal */}
-            <div>
-              <label className='block text-sm font-medium text-foreground mb-1'>Fitness Goal</label>
-              <select
-                value={formData.goal}
-                onChange={(e) => setFormData({ ...formData, goal: e.target.value as any })}
-                className='w-full rounded-lg border border-input bg-background px-3 py-2 text-sm'
-                required
-              >
-                <option value='lose'>Lose Weight</option>
-                <option value='maintain'>Maintain Weight</option>
-                <option value='gain'>Gain Muscle</option>
-              </select>
-            </div>
-
-            {/* Error / Success messages */}
-            {error && (
-              <div className='rounded-lg border border-red-500/50 bg-red-500/5 p-3'>
-                <p className='text-sm text-red-600'>{error}</p>
+              <div>
+                <label htmlFor='setup-height' className='mb-1.5 block text-sm font-medium text-foreground'>Height <span className='font-normal text-muted-foreground'>cm</span></label>
+                <input
+                  id='setup-height'
+                  type='number'
+                  inputMode='numeric'
+                  value={formData.height}
+                  onChange={(e) => update({ height: e.target.value })}
+                  className={inputClass}
+                  placeholder='175'
+                  min='100'
+                  max='250'
+                  required
+                />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor='setup-gender' className='mb-1.5 block text-sm font-medium text-foreground'>
+                Gender <span className='font-normal text-muted-foreground'>(optional)</span>
+              </label>
+              <select
+                id='setup-gender'
+                value={formData.gender}
+                onChange={(e) => update({ gender: e.target.value })}
+                className={inputClass}
+              >
+                <option value=''>Prefer not to say</option>
+                <option value='Male'>Male</option>
+                <option value='Female'>Female</option>
+                <option value='Other'>Other</option>
+              </select>
+              <p className='mt-1 text-xs text-muted-foreground'>Helps make your calorie estimate more accurate.</p>
+            </div>
+
+            {error && (
+              <p role='alert' className='rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'>
+                {error}
+              </p>
             )}
 
-            <Button type='submit' disabled={loading} className='w-full rounded-lg'>
+            <Button type='submit' disabled={loading} className='h-11 w-full rounded-lg font-semibold'>
               {loading && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
-              {loading ? 'Saving your details…' : 'Done'}
+              {loading ? 'Saving your details…' : 'Finish setup'}
             </Button>
           </form>
         </CardContent>
       </Card>
-
-    </div>
+    </main>
   )
 }

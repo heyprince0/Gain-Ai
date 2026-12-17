@@ -607,9 +607,9 @@ Return ONLY the JSON object. No explanations, no markdown.`
     // ─── Render ──────────────────────────────────────────��───────────────
 
     return (
-        <div className="mx-auto max-w-5xl px-4 py-8 lg:px-6">
+        <div className="mx-auto max-w-5xl px-4 py-6 lg:px-6 lg:py-8">
             {/* Header */}
-            <div className="mb-8">
+            <div className="mb-6">
                 <h1 className="text-3xl font-bold tracking-tight text-foreground">
                     Body Scanner
                 </h1>
@@ -642,24 +642,16 @@ Return ONLY the JSON object. No explanations, no markdown.`
                                     </p>
                                 </div>
 
-                                <div className="flex flex-wrap items-center justify-center gap-3">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="rounded-lg"
-                                        onClick={() => fileInputRef.current?.click()}
-                                    >
-                                        <Upload className="mr-2 h-3.5 w-3.5" />
-                                        Upload Image
-                                    </Button>
-                                    <label className="inline-flex items-center justify-center gap-2 rounded-lg border border-input bg-background px-3 h-8 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors whitespace-nowrap">
-                                        <Camera className="mr-2 h-3.5 w-3.5" />
-                                        Take Photo
+                                <div className="flex w-full max-w-xs flex-col gap-2 sm:flex-row">
+                                    <label className="inline-flex h-11 w-full cursor-pointer sm:flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] px-4 text-sm font-semibold text-black transition-shadow hover:shadow-lg hover:shadow-[#00ff88]/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2">
+                                        <Camera className="h-4 w-4" aria-hidden="true" />
+                                        Take photo
                                         <input
                                             key={cameraInputKey}
                                             type="file"
                                             accept="image/*"
                                             capture="user"
+                                            disabled={preparing}
                                             className="sr-only"
                                             onChange={(e) => {
                                                 const file = e.target.files?.[0]
@@ -679,6 +671,15 @@ Return ONLY the JSON object. No explanations, no markdown.`
                                             }}
                                         />
                                     </label>
+                                    <Button
+                                        variant="outline"
+                                        className="h-11 w-full rounded-xl sm:flex-1"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        disabled={preparing}
+                                    >
+                                        <Upload className="h-4 w-4" aria-hidden="true" />
+                                        Upload
+                                    </Button>
                                 </div>
                                 <input
                                     ref={fileInputRef}

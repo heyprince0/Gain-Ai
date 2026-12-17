@@ -6,7 +6,7 @@ import { getOfflineContent, saveOfflineContent } from '@/lib/offline-storage'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Activity, CheckCircle2, Loader2, X } from 'lucide-react'
+import { Activity, CheckCircle2, Loader2, PlayCircle, X } from 'lucide-react'
 
 interface Props {
   userId: string
@@ -30,6 +30,15 @@ interface WorkoutDay {
 }
 
 const cleanName = (name: string) => name.replace(/\s[A-C]$/i, '').trim()
+
+// YYYY-MM-DD in the user's own time zone. toISOString() uses UTC, which
+// gives the wrong day for early-morning workouts in time zones ahead of UTC.
+const localDateKey = (date: Date) => {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
 
 interface WorkoutLog {
   id: string
@@ -58,6 +67,18 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
   const [goalSummary, setGoalSummary] = useState('')
   const [showExerciseModal, setShowExerciseModal] = useState(false)
   const [online, setOnline] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [completeError, setCompleteError] = useState<string | null>(null)
+
+  // Close the workout popup with the Escape key
+  useEffect(() => {
+    if (!showExerciseModal) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowExerciseModal(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showExerciseModal])
 
   useEffect(() => {
     const fetchTodayWorkout = async () => {
@@ -91,15 +112,14 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(1)
-          .single()
+          .maybeSingle()
 
-        if (planError && planError.code === 'PGRST116') {
+        if (planError) throw planError
+        if (!planData) {
           // No plan exists
           setState('no-plan')
           return
         }
-
-        if (planError) throw planError
 
         const plan = planData.plan as WorkoutPlan['plan']
         const planId = planData.id
@@ -127,7 +147,7 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
         // Check if already logged and completed today (scoped to TODAY's date,
         // not just day_name — day_name repeats every week, so without a date
         // filter this was matching last week's completed log)
-        const todayDateStr = today.toISOString().split('T')[0] // YYYY-MM-DD
+        const todayDateStr = localDateKey(today) // YYYY-MM-DD
 
         const { data: logData, error: logError } = await supabase
           .from('workout_logs')
@@ -138,9 +158,11 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
           .eq('workout_date', todayDateStr)
           .order('created_at', { ascending: false })
           .limit(1)
-          .single()
+          .maybeSingle()
 
-        if (logError && logError.code === 'PGRST116') {
+        if (logError) throw logError
+
+        if (!logData) {
           // No log exists for today, create one
           const { data: newLog, error: insertError } = await supabase
             .from('workout_logs')
@@ -169,8 +191,6 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
           }
           return
         }
-
-        if (logError) throw logError
 
         const workoutLog: WorkoutLog = {
           id: logData.id,
@@ -203,6 +223,8 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
   const handleMarkComplete = async () => {
     if (!online || !todayLog) return
 
+    setSaving(true)
+    setCompleteError(null)
     try {
       const { error } = await supabase
         .from('workout_logs')
@@ -214,19 +236,22 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
 
       if (error) throw error
 
+      setShowExerciseModal(false)
       setState('completed')
     } catch (error) {
       console.error('Error marking workout complete:', error)
+      setCompleteError('Could not save your workout. Please try again.')
+    } finally {
+      setSaving(false)
     }
   }
 
   if (state === 'loading') {
     return (
-      <Card className="bg-card border border-border rounded-2xl mb-6">
-        <CardContent className="p-4">
-          <div className="flex items-center justify-center">
-            <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          </div>
+      <Card className="bg-card border border-border rounded-2xl mb-6" aria-busy="true">
+        <CardContent className="flex items-center gap-3 p-4">
+          <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+          <span className="text-sm text-muted-foreground">Loading today&apos;s workout…</span>
         </CardContent>
       </Card>
     )
@@ -241,11 +266,14 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
       <Card className="bg-card border border-border rounded-2xl mb-6">
         <CardContent className="p-4">
           <div className="flex items-center gap-4">
-            <div className="text-3xl">😴</div>
+            <div className="text-3xl" aria-hidden="true">😴</div>
             <div className="flex-1">
-              <h3 className="font-semibold text-foreground">Rest Day</h3>
-              <p className="text-xs text-muted-foreground">Recovery is progress</p>
+              <h3 className="font-semibold text-foreground">Rest day</h3>
+              <p className="text-xs text-muted-foreground">Recovery is progress. Stretch, walk, and sleep well.</p>
             </div>
+            <Button variant="ghost" size="sm" onClick={onCreatePlan} className="rounded-lg text-xs">
+              New plan
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -258,11 +286,14 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
         <Card className="bg-card border border-border rounded-2xl mb-6">
           <CardContent className="p-4">
             <div className="flex items-start gap-3">
-              <Activity className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <Activity className="h-5 w-5" aria-hidden="true" />
+              </span>
               <div className="flex-1">
-                <h3 className="font-semibold text-foreground">{cleanName(todayWorkout.day_name)}</h3>
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Today&apos;s workout</p>
+                <h3 className="mt-0.5 font-semibold text-foreground">{cleanName(todayWorkout.day_name)}</h3>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {todayWorkout.exercises.length} exercises · {todayWorkout.duration_minutes} mins
+                  {todayWorkout.exercises.length} exercises · {todayWorkout.duration_minutes} min
                 </p>
               </div>
             </div>
@@ -271,25 +302,34 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
               onClick={() => setShowExerciseModal(true)}
               className="w-full mt-4 bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold rounded-xl"
             >
-              View Workout →
+              Start workout
             </Button>
+            {completeError && <p role="alert" className="mt-2 text-center text-xs text-destructive">{completeError}</p>}
           </CardContent>
         </Card>
 
         {showExerciseModal && (
-          <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm flex items-end sm:items-center sm:justify-center">
-            <div className="w-full sm:w-full sm:max-w-lg bg-background border-t sm:border border-border rounded-none sm:rounded-2xl p-4 sm:p-6 max-h-screen sm:max-h-[90vh] overflow-y-auto">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="today-workout-title"
+            className="fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-sm sm:items-center sm:justify-center"
+            onClick={(event) => { if (event.target === event.currentTarget) setShowExerciseModal(false) }}
+          >
+            <div className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border-t border-border bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl sm:border sm:p-6">
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                     {planName}
                   </h3>
-                  <h2 className="text-xl font-bold text-foreground">{cleanName(todayWorkout.day_name)}</h2>
+                  <h2 id="today-workout-title" className="text-xl font-bold text-foreground">{cleanName(todayWorkout.day_name)}</h2>
                   <p className="text-sm text-muted-foreground mt-1">{goalSummary}</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowExerciseModal(false)}
-                  className="text-muted-foreground hover:text-foreground flex-shrink-0"
+                  aria-label="Close workout"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -309,26 +349,20 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
   <div key={idx} className="p-4 bg-card border border-border rounded-xl">
     <div className="flex items-start justify-between mb-2">
       <h3 className="font-semibold text-foreground">{cleanName(exercise.name)}</h3>
-      <div className="flex items-center gap-2">
-        <Badge className="bg-primary/20 text-primary border-0 text-xs">
-          {exercise.sets}x {exercise.reps}
+      <div className="flex shrink-0 items-center gap-1">
+        <Badge className="bg-primary/15 text-primary border-0 text-xs">
+          {exercise.sets} × {exercise.reps}
         </Badge>
-        <button
-          onClick={() => {
-            const slug = cleanName(exercise.name)
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')
-              .replace(/(^-|-$)/g, '')
-            window.open(`https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(cleanName(exercise.name))}`, '_blank')
-          }}
-          className="text-muted-foreground hover:text-primary transition-colors"
-          title="View on youtube"
+        <a
+          href={`https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(cleanName(exercise.name))}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+          aria-label={`Watch how to do ${cleanName(exercise.name)} on YouTube`}
+          title="Watch on YouTube"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="8"/>
-            <path d="m21 21-4.35-4.35"/>
-          </svg>
-        </button>
+          <PlayCircle className="h-4 w-4" aria-hidden="true" />
+        </a>
       </div>
     </div>
     <p className="text-xs text-muted-foreground mb-2">Rest: {exercise.rest_seconds}s</p>
@@ -346,15 +380,13 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
               </div>
 
               {!online && <p role="status" className="mt-4 text-center text-sm text-muted-foreground">Reconnect to save workout completion.</p>}
+              {completeError && <p role="alert" className="mt-4 text-center text-sm text-destructive">{completeError}</p>}
               <Button
-                disabled={!online}
-                onClick={() => {
-                  setShowExerciseModal(false)
-                  handleMarkComplete()
-                }}
-                className="w-full mt-6 bg-gradient-to-r from-primary to-[#00cc6a] text-black font-semibold rounded-xl"
+                disabled={!online || saving}
+                onClick={handleMarkComplete}
+                className="sticky bottom-0 w-full mt-6 h-12 bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold rounded-xl"
               >
-                Mark Complete
+                {saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</> : 'Mark as complete'}
               </Button>
             </div>
           </div>
@@ -371,7 +403,7 @@ export function TodayWorkoutCard({ userId, onCreatePlan }: Props) {
             <CheckCircle2 className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
             <div className="flex-1">
               <h3 className="font-semibold text-foreground">{cleanName(todayWorkout.day_name)}</h3>
-              <p className="text-xs text-primary mt-1">Completed Today 🎉</p>
+              <p className="text-xs text-primary mt-1">Completed today. Great work!</p>
             </div>
           </div>
         </CardContent>

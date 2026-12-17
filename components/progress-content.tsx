@@ -125,7 +125,7 @@ export function ProgressContent() {
           .from('workout_logs')
           .select('workout_date, completed')
           .eq('user_id', user.id)
-          .gte('workout_date', startDate.toISOString().split('T')[0])
+          .gte('workout_date', `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`)
           .order('workout_date', { ascending: true })
 
         if (logs) {
