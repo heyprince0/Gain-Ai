@@ -818,6 +818,12 @@ Return ONLY the JSON object. No explanations, no markdown.`
                         </>
                     ) : (
                         <>
+                            {!online && (
+                                <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm text-amber-800 dark:text-amber-300">
+                                    You are offline. Connect to the internet to analyze a photo.
+                                </p>
+                            )}
+
                             {/* Analyze Button (image uploaded, no results yet) */}
                             {image && !results && (
                                 <Button
