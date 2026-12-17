@@ -36,6 +36,8 @@ interface MealAnalysis {
   items: FoodResult[]
 }
 
+const IMAGE_READY_EVENT = "gainai:food-scanner-image"
+
 export function FoodScanner() {
   const { user } = useAuth()
   const [image, setImage] = useState<string | null>(null)
@@ -61,12 +63,19 @@ export function FoodScanner() {
       // Fresh visit — clear any old stored image
       sessionStorage.removeItem('foodScannerImage')
     }
+
+    // If the scanner was swapped out while a photo was still being prepared,
+    // the earlier copy announces the finished photo so this one shows it.
+    const onImage = (e: Event) => setImage((e as CustomEvent<string>).detail)
+    window.addEventListener(IMAGE_READY_EVENT, onImage)
+    return () => window.removeEventListener(IMAGE_READY_EVENT, onImage)
   }, [])
 
   const setImageWithStorage = useCallback((dataUrl: string | null) => {
     if (dataUrl) {
       sessionStorage.setItem('foodScannerImage', dataUrl)
       sessionStorage.setItem('foodScannerFromCamera', 'true')
+      window.dispatchEvent(new CustomEvent(IMAGE_READY_EVENT, { detail: dataUrl }))
     } else {
       sessionStorage.removeItem('foodScannerImage')
       sessionStorage.removeItem('foodScannerFromCamera')
