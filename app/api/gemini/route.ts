@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { getGeminiText } from "@/lib/gemini"
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -62,6 +63,13 @@ export async function POST(request: Request) {
   const data = await response.json().catch(() => ({
     error: { message: "Gemini returned an invalid response" },
   }))
+
+  // Merge a split answer into a single text part, so every client that reads
+  // candidates[0].content.parts[0].text gets the whole answer
+  const candidate = data?.candidates?.[0]
+  if (candidate?.content?.parts?.length > 1) {
+    candidate.content.parts = [{ text: getGeminiText(data) }]
+  }
 
   return NextResponse.json(data, { status: response.status })
 }
