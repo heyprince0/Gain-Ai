@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Activity, Flame, Target, Dumbbell, Plus, Utensils, Clock, ScanLine, Sparkles } from 'lucide-react'
+import { Activity, Flame, Target, Dumbbell, Plus, Utensils, Clock, ScanLine, Sparkles, Trash2, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +14,17 @@ import { WorkoutPlannerForm } from '@/components/workout-planner-form'
 import { FuelScoreCard } from '@/components/fuel-score-card'
 import { LogMealDialog } from '@/components/log-meal-dialog'
 import { getOfflineContent, saveOfflineContent } from '@/lib/offline-storage'
+import { saveFuelScore } from '@/lib/fuel-score'
+import { useNetworkStatus } from '@/lib/use-network-status'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 interface Profile {
   id: string
@@ -141,6 +152,10 @@ export function Dashboard() {
   const [workoutProfile, setWorkoutProfile] = useState<{ body_fat_percent?: number } | null>(null)
   // Bumped after a new plan is saved so the workout card loads it again
   const [workoutCardKey, setWorkoutCardKey] = useState(0)
+  const online = useNetworkStatus()
+  const [mealToDelete, setMealToDelete] = useState<FoodScan | null>(null)
+  const [deletingMeal, setDeletingMeal] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const displayName = profile?.name ||
     user?.user_metadata?.full_name ||
@@ -221,6 +236,88 @@ export function Dashboard() {
       }
     } catch (error) {
       console.error('Error refetching data:', error)
+    }
+  }
+
+  const sumMacros = (scans: FoodScan[]) => ({
+    calories: scans.reduce((sum, s) => sum + (s.calories ?? 0), 0),
+    protein: scans.reduce((sum, s) => sum + (s.protein ?? 0), 0),
+    carbs: scans.reduce((sum, s) => sum + (s.carbs ?? 0), 0),
+    fats: scans.reduce((sum, s) => sum + (s.fats ?? 0), 0),
+  })
+
+  const openDeleteMeal = (scan: FoodScan) => {
+    setDeleteError(null)
+    setMealToDelete(scan)
+  }
+
+  const closeDeleteMeal = (nextOpen: boolean) => {
+    if (nextOpen || deletingMeal) return
+    setMealToDelete(null)
+    setDeleteError(null)
+  }
+
+  const handleDeleteMeal = async () => {
+    if (!user || !mealToDelete?.id) return
+    if (!navigator.onLine) {
+      setDeleteError('Reconnect to delete this meal.')
+      return
+    }
+
+    const mealId = mealToDelete.id
+    setDeletingMeal(true)
+    setDeleteError(null)
+    try {
+      const { data: deleted, error } = await supabase
+        .from('food_scans')
+        .delete()
+        .eq('id', mealId)
+        .eq('user_id', user.id)
+        .select('id')
+
+      if (error) throw error
+      // Supabase returns no rows (and no error) when the row is gone or not allowed
+      if (!deleted || deleted.length === 0) {
+        throw new Error('This meal could not be deleted. Refresh the page and try again.')
+      }
+
+      const remainingToday = todayScans.filter((scan) => scan.id !== mealId)
+      const remainingTodayStats = sumMacros(remainingToday)
+      setTodayScans(remainingToday)
+      setTodayStats(remainingTodayStats)
+      setFoodScans((scans) => scans.filter((scan) => scan.id !== mealId))
+      setWeekScans((scans) => scans.filter((scan) => scan.id !== mealId))
+      setWeekCount((count) => Math.max(0, count - 1))
+      setMealToDelete(null)
+
+      // Keep today's fuel score and the offline copy in step with the meal list
+      if (profile) {
+        await saveFuelScore(user.id, profile, remainingToday).catch((fuelError) => {
+          console.error('Could not update fuel score after deleting a meal:', fuelError)
+        })
+      }
+      try {
+        const cached = await getOfflineContent<any>(user.id, 'dashboard')
+        if (cached) {
+          const keep = (scan: FoodScan) => scan.id !== mealId
+          await saveOfflineContent(user.id, 'dashboard', {
+            ...cached,
+            todayScans: remainingToday,
+            todayStats: remainingTodayStats,
+            foodScans: (cached.foodScans ?? []).filter(keep),
+            weekScans: (cached.weekScans ?? []).filter(keep),
+            weekCount: (cached.weekScans ?? []).filter(keep).length,
+          })
+        }
+      } catch {
+        // The offline copy is refreshed on the next online visit anyway
+      }
+
+      await refetchData()
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete this meal. Please try again.')
+    } finally {
+      setDeletingMeal(false)
     }
   }
 
@@ -691,8 +788,8 @@ export function Dashboard() {
                     className='p-4 hover:bg-muted/30 transition-colors'
                   >
                     <div className='flex items-start justify-between gap-3'>
-                      <div className='flex-1'>
-                        <p className='font-semibold text-sm text-foreground mb-1'>
+                      <div className='min-w-0 flex-1'>
+                        <p className='font-semibold text-sm text-foreground mb-1 break-words'>
                           {scan.food_name || 'Food Scan'}
                         </p>
                         <div className='flex items-center gap-2'>
@@ -712,6 +809,20 @@ export function Dashboard() {
                           </span>
                         </div>
                       </div>
+                      {scan.id && (
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          size='icon'
+                          onClick={() => openDeleteMeal(scan)}
+                          disabled={!online}
+                          title={online ? 'Delete meal' : 'Reconnect to delete meals'}
+                          aria-label={`Delete ${scan.food_name || 'meal'}`}
+                          className='-mr-2 -mt-1 size-9 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
+                        >
+                          <Trash2 className='size-4' aria-hidden='true' />
+                        </Button>
+                      )}
                     </div>
                     <div className='flex gap-2 mt-2'>
                       {[
@@ -771,6 +882,38 @@ export function Dashboard() {
         onOpenChange={setShowLogMeal}
         onMealSaved={refetchData}
       />
+
+      <AlertDialog open={mealToDelete !== null} onOpenChange={closeDeleteMeal}>
+        <AlertDialogContent className='rounded-2xl'>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this meal?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{mealToDelete?.food_name || 'This meal'}&rdquo; ({Math.round(mealToDelete?.calories ?? 0)} kcal) will be removed from today&apos;s log and your totals. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError && (
+            <p role='alert' className='rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'>
+              {deleteError}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingMeal}>Keep meal</AlertDialogCancel>
+            <Button variant='destructive' onClick={handleDeleteMeal} disabled={deletingMeal}>
+              {deletingMeal ? (
+                <>
+                  <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+                  Deleting…
+                </>
+              ) : (
+                <>
+                  <Trash2 className='size-4' aria-hidden='true' />
+                  Delete meal
+                </>
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
     </div>
   )

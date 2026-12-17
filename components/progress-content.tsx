@@ -37,6 +37,8 @@ export function ProgressContent() {
   const [workoutData, setWorkoutData] = useState<any[]>([])
   const [streak, setStreak] = useState(0)
   const [goalsHit, setGoalsHit] = useState(0)
+  // Offline and this period was never opened online, so there is no saved copy
+  const [noOfflineCopy, setNoOfflineCopy] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -46,15 +48,15 @@ export function ProgressContent() {
         setLoading(true)
         if (!navigator.onLine) {
           const cached = await getOfflineContent<{ calorieData: any[]; bodyFatData: any[]; workoutData: any[]; streak: number; goalsHit: number }>(user.id, `progress-${period}`)
-          if (cached) {
-            setCalorieData(cached.calorieData)
-            setBodyFatData(cached.bodyFatData)
-            setWorkoutData(cached.workoutData)
-            setStreak(cached.streak)
-            setGoalsHit(cached.goalsHit)
-          }
+          setNoOfflineCopy(!cached)
+          setCalorieData(cached?.calorieData ?? [])
+          setBodyFatData(cached?.bodyFatData ?? [])
+          setWorkoutData(cached?.workoutData ?? [])
+          setStreak(cached?.streak ?? 0)
+          setGoalsHit(cached?.goalsHit ?? 0)
           return
         }
+        setNoOfflineCopy(false)
 
         // Calculate date range
         const now = new Date()
@@ -375,8 +377,12 @@ export function ProgressContent() {
         <Card className='rounded-2xl border-border/50'>
           <CardContent className='p-8 text-center'>
             <TrendingUp className='h-8 w-8 text-muted-foreground/30 mx-auto mb-3' />
-            <p className='text-sm text-muted-foreground'>No data available yet</p>
-            <p className='text-xs text-muted-foreground mt-1'>Start logging your meals and workouts to see progress</p>
+            <p className='text-sm text-muted-foreground'>{noOfflineCopy ? 'You are offline' : 'No data available yet'}</p>
+            <p className='text-xs text-muted-foreground mt-1'>
+              {noOfflineCopy
+                ? 'Open this view once while online and it will be saved for offline use.'
+                : 'Start logging your meals and workouts to see progress'}
+            </p>
           </CardContent>
         </Card>
       )}

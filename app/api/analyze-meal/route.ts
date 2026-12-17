@@ -4,6 +4,18 @@ import { extractJsonObject, getGeminiText } from "@/lib/gemini"
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
+const MAX_MEAL_NAME_LENGTH = 60
+
+// Keep the AI's meal name short and on one line; fall back to what the user typed
+function cleanMealName(value: unknown): string {
+  if (typeof value !== "string") return ""
+  return value.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").slice(0, MAX_MEAL_NAME_LENGTH).trim()
+}
+
+function titleCase(value: string): string {
+  return value.trim().toLowerCase().replace(/\b\p{L}/gu, (letter) => letter.toUpperCase())
+}
+
 export async function POST(request: Request) {
   const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY
 
@@ -34,10 +46,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const systemPrompt = `You are a nutrition analysis AI. The user has logged a food item and you must analyze it and return ONLY valid JSON with no markdown.`
-
-  const userPrompt = `The user logged: ${quantity} ${unit} of "${foodName}". If this describes multiple food items (e.g. "milk and protein powder"), split it into separate items. For each item, estimate calories, protein (g), carbs (g), fats (g), and fiber (g) based on the given quantity and unit. Also return a combined total across all items, a health_score from 0-10, and a health_rating of one of: Poor, Average, Good, Excellent. Respond with ONLY valid JSON in this exact shape:
-{ "items": [{ "name": string, "quantity_label": string, "calories": number, "protein": number, "carbs": number, "fats": number, "fiber": number }], "total": { "calories": number, "protein": number, "carbs": number, "fats": number, "fiber": number }, "health_score": number, "health_rating": string }`
+  const userPrompt = `You are a nutrition analysis AI. The user logged: ${quantity} ${unit} of "${foodName}". If this describes multiple food items (e.g. "milk and protein powder"), split it into separate items. For each item, estimate calories, protein (g), carbs (g), fats (g), and fiber (g) based on the given quantity and unit. Also return a combined total across all items, a health_score from 0-10, and a health_rating of one of: Poor, Average, Good, Excellent.
+Also rewrite what the user typed as "meal_name": a short, clean name for the whole meal in English Title Case. Fix spelling mistakes, keep the well-known dish names, and leave out amounts and units. Use at most 40 characters. Examples: "2 roti with daal" -> "Roti with Dal", "chiken biryani" -> "Chicken Biryani", "milk and protien powder" -> "Milk with Protein Powder". Item names follow the same style.
+Respond with ONLY valid JSON in this exact shape:
+{ "meal_name": string, "items": [{ "name": string, "quantity_label": string, "calories": number, "protein": number, "carbs": number, "fats": number, "fiber": number }], "total": { "calories": number, "protein": number, "carbs": number, "fats": number, "fiber": number }, "health_score": number, "health_rating": string }`
 
   try {
     const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
@@ -100,6 +112,8 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
+
+    parsed.meal_name = cleanMealName(parsed.meal_name) || cleanMealName(titleCase(String(foodName)))
 
     return NextResponse.json(parsed)
   } catch (err) {

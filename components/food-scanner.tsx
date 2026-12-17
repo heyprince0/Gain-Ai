@@ -11,6 +11,7 @@ import { processImageFile } from "@/lib/image"
 import { supabaseBrowser as supabase } from '@/lib/supabase-browser'
 import { useAuth } from "@/lib/auth-context"
 import { saveFuelScore } from "@/lib/fuel-score"
+import { useNetworkStatus } from "@/lib/use-network-status"
 
 interface FoodResult {
   name: string
@@ -44,6 +45,7 @@ export function FoodScanner() {
   const [saved, setSaved] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
   const [preparing, setPreparing] = useState(false)
+  const online = useNetworkStatus()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // On mount, restore image from sessionStorage (survives camera focus loss)
@@ -416,10 +418,16 @@ Health score rules for fitness goals (1–10 whole numbers):
 
         {/* Results / Action */}
         <div className="flex flex-col gap-4">
+          {!online && (
+            <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm text-amber-800 dark:text-amber-300">
+              You are offline. Connect to the internet to scan and save food.
+            </p>
+          )}
+
           {image && !analysis && (
             <Button
               onClick={handleScan}
-              disabled={scanning}
+              disabled={!online || scanning}
               size="lg"
               className="rounded-xl text-base font-semibold shadow-lg shadow-primary/25"
             >
@@ -553,6 +561,7 @@ Health score rules for fitness goals (1–10 whole numbers):
               {!saved && (
                 <Button
                   onClick={handleSave}
+                  disabled={!online}
                   className="rounded-xl bg-gradient-to-r from-[#00ff88] to-[#00cc6a] text-black font-semibold shadow-lg shadow-primary/25"
                 >
                   Save

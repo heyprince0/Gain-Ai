@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Loader2, Plus } from 'lucide-react'
+import { Loader2, Sparkles } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -18,6 +18,8 @@ interface LogMealDialogProps {
 }
 
 interface MealAnalysisResult {
+  // Clean name written by AI from what the user typed
+  meal_name?: string
   items: Array<{
     name: string
     quantity_label: string
@@ -48,6 +50,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<MealAnalysisResult | null>(null)
+  const [mealName, setMealName] = useState('')
   const [saving, setSaving] = useState(false)
 
   const getScoreColor = (score: number) => {
@@ -125,6 +128,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
       }
 
       setResult(data)
+      setMealName(data.meal_name || foodName.trim())
       setState('result')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to analyze meal')
@@ -141,7 +145,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
     try {
       const insertObj: any = {
         user_id: user.id,
-        food_name: foodName.trim() || 'Logged Meal',
+        food_name: mealName.trim() || result.meal_name || foodName.trim() || 'Logged Meal',
         calories: Number(result.total.calories) || 0,
         protein: Number(result.total.protein) || 0,
         carbs: Number(result.total.carbs) || 0,
@@ -215,6 +219,7 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
     setAnalyzing(false)
     setError(null)
     setResult(null)
+    setMealName('')
     setState('input')
   }
 
@@ -339,6 +344,25 @@ export function LogMealDialog({ open, onOpenChange, onMealSaved }: LogMealDialog
               <DialogDescription>Check the estimate, then save it to today&apos;s log.</DialogDescription>
             </DialogHeader>
             <div className='flex flex-col gap-4 py-2'>
+              <div>
+                <label htmlFor='log-meal-name' className='mb-1.5 flex items-center gap-1.5 text-sm font-medium text-foreground'>
+                  <Sparkles className='size-3.5 text-primary' aria-hidden='true' />
+                  Meal name
+                </label>
+                <input
+                  id='log-meal-name'
+                  type='text'
+                  value={mealName}
+                  onChange={(e) => setMealName(e.target.value)}
+                  maxLength={60}
+                  className={fieldClass}
+                  autoComplete='off'
+                />
+                <p className='mt-1 text-xs text-muted-foreground'>
+                  Cleaned up by AI from &ldquo;{foodName.trim()}&rdquo;. You can change it.
+                </p>
+              </div>
+
               {/* Individual Items */}
               {result?.items.map((item, index) => (
                 <Card key={`${item.name}-${index}`} className='border-border/50'>
