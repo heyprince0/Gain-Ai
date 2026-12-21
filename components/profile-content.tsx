@@ -7,14 +7,16 @@ import { useTheme } from 'next-themes'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { User, Target, Moon, Sun, Dumbbell, Loader2, CalendarDays, LogOut } from 'lucide-react'
+import { User, Target, Moon, Sun, Dumbbell, Loader2, CalendarDays, LogOut, ChevronRight } from 'lucide-react'
 import { WorkoutPlannerForm } from '@/components/workout-planner-form'
+import { WorkoutDayDialog, type PlanDay } from '@/components/workout-day-dialog'
 import { getOfflineContent } from '@/lib/offline-storage'
 import { useNetworkStatus } from '@/lib/use-network-status'
 import { calculateNutritionGoals } from '@/lib/nutrition-goals'
 
 const cleanName = (name: string) => name.replace(/\s[A-C]$/i, '').trim()
 const dayAbbreviations = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const dayFullNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 interface Profile {
   id: string
@@ -52,6 +54,8 @@ export function ProfileContent() {
   const [workoutProfile, setWorkoutProfile] = useState<WorkoutProfile | null>(null)
   const [weeklyPlan, setWeeklyPlan] = useState<any>(null)
   const [showPlanner, setShowPlanner] = useState(false)
+  // Day of the week (1 = Mon … 7 = Sun) whose details are open, or null
+  const [selectedDay, setSelectedDay] = useState<number | null>(null)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({
@@ -155,6 +159,13 @@ export function ProfileContent() {
     window.addEventListener('online', fetchProfile)
     return () => window.removeEventListener('online', fetchProfile)
   }, [user])
+
+  const jsDay = new Date().getDay()
+  const todayNumber = jsDay === 0 ? 7 : jsDay
+  const selectedPlanDay: PlanDay | null =
+    selectedDay && weeklyPlan && Array.isArray(weeklyPlan.days)
+      ? weeklyPlan.days.find((d: PlanDay) => d.day_number === selectedDay) ?? null
+      : null
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -448,24 +459,37 @@ export function ProfileContent() {
             <h2 className='text-lg font-semibold text-foreground'>Your Weekly Plan</h2>
           </div>
 
-          {weeklyPlan && weeklyPlan.days && (
-            <div className='mb-4 space-y-3'>
-              {dayAbbreviations.map((dayAbbr, idx) => {
-                const dayNumber = idx + 1 // Mon=1, Tue=2, ..., Sun=7
-                const workoutDay = weeklyPlan.days.find((d: any) => d.day_number === dayNumber)
-                return (
-                  <div
-                    key={dayAbbr}
-                    className='flex items-center justify-between p-3 rounded-xl bg-muted/30'
-                  >
-                    <span className='text-sm font-medium text-foreground'>{dayAbbr}</span>
-                    <span className={`text-sm font-semibold ${workoutDay ? 'text-primary' : 'text-muted-foreground'}`}>
-                      {workoutDay ? cleanName(workoutDay.focus) : 'Rest'}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
+          {weeklyPlan && Array.isArray(weeklyPlan.days) && (
+            <>
+              <p className='mb-3 text-xs text-muted-foreground'>Tap a day to see its exercises.</p>
+              <div className='mb-4 space-y-3'>
+                {dayAbbreviations.map((dayAbbr, idx) => {
+                  const dayNumber = idx + 1 // Mon=1, Tue=2, ..., Sun=7
+                  const workoutDay = weeklyPlan.days.find((d: PlanDay) => d.day_number === dayNumber)
+                  const isToday = todayNumber === dayNumber
+                  return (
+                    <button
+                      type='button'
+                      key={dayAbbr}
+                      onClick={() => setSelectedDay(dayNumber)}
+                      aria-label={`${dayFullNames[idx]}: ${workoutDay ? cleanName(workoutDay.focus) : 'Rest'}. View details`}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl p-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isToday ? 'bg-primary/10 ring-1 ring-primary/40' : 'bg-muted/30'}`}
+                    >
+                      <span className='flex items-center gap-2 text-sm font-medium text-foreground'>
+                        {dayAbbr}
+                        {isToday && <span className='rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-semibold uppercase text-primary'>Today</span>}
+                      </span>
+                      <span className='flex min-w-0 items-center gap-1'>
+                        <span className={`truncate text-sm font-semibold ${workoutDay ? 'text-primary' : 'text-muted-foreground'}`}>
+                          {workoutDay ? cleanName(workoutDay.focus) : 'Rest'}
+                        </span>
+                        <ChevronRight className='h-4 w-4 shrink-0 text-muted-foreground' aria-hidden='true' />
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
           )}
 
           <p className='mb-4 text-xs text-muted-foreground'>
@@ -524,6 +548,15 @@ export function ProfileContent() {
           </Button>
         </CardContent>
       </Card>
+
+      <WorkoutDayDialog
+        open={selectedDay !== null}
+        onOpenChange={(open) => { if (!open) setSelectedDay(null) }}
+        weekdayName={selectedDay ? dayFullNames[selectedDay - 1] : ''}
+        day={selectedPlanDay}
+        planName={weeklyPlan?.plan_name}
+        isToday={selectedDay === todayNumber}
+      />
 
       {showPlanner && user && (
         <div
