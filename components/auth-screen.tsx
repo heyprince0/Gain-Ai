@@ -43,6 +43,8 @@ export function AuthScreen() {
   const [confirmationSent, setConfirmationSent] = useState(false)
   const [online, setOnline] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
+  const [forgotMode, setForgotMode] = useState(false)
+  const [resetSent, setResetSent] = useState(false)
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
@@ -56,7 +58,9 @@ export function AuthScreen() {
   }, [])
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('signup') === '1') setIsSignUp(true)
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('signup') === '1') setIsSignUp(true)
+    if (params.get('forgot') === '1') setForgotMode(true)
   }, [])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -80,6 +84,40 @@ export function AuthScreen() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleForgotSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const response = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error?.message || 'We could not send the email. Please try again.')
+      setResetSent(true)
+    } catch (err) {
+      setError(err instanceof Error ? friendlyAuthError(err.message) : 'Something went wrong. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openForgot = () => {
+    setForgotMode(true)
+    setResetSent(false)
+    setError('')
+  }
+
+  const closeForgot = () => {
+    setForgotMode(false)
+    setResetSent(false)
+    setError('')
+    setIsSignUp(false)
+    setStep('email')
   }
 
   const beginSignUp = () => {
@@ -112,6 +150,82 @@ export function AuthScreen() {
             >
               Back to sign in
             </button>
+          </CardContent>
+        </Card>
+      </main>
+    )
+  }
+
+  if (forgotMode && resetSent) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-background to-muted p-4">
+        <BrandHeader />
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center">
+            <span className="mx-auto mb-2 grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <MailCheck className="size-6" aria-hidden="true" />
+            </span>
+            <CardTitle className="text-2xl">Check your email</CardTitle>
+            <CardDescription>
+              If an account exists for <span className="font-medium text-foreground">{email}</span>, we sent a link to reset your password. It expires in 1 hour.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-center text-sm text-muted-foreground">
+            <p>Can&apos;t find it? Check your spam folder, or wait a minute and send it again.</p>
+            <button
+              type="button"
+              onClick={() => { setResetSent(false); setError('') }}
+              className="block w-full font-medium text-primary hover:underline"
+            >
+              Send it again
+            </button>
+            <button type="button" onClick={closeForgot} className="block w-full font-medium text-primary hover:underline">
+              Back to sign in
+            </button>
+          </CardContent>
+        </Card>
+      </main>
+    )
+  }
+
+  if (forgotMode) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-background to-muted p-4">
+        <BrandHeader />
+        <Card className="w-full max-w-md shadow-xl shadow-primary/5">
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl">Forgot your password?</CardTitle>
+            <CardDescription>Enter your account email and we will send you a link to choose a new one.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleForgotSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="forgot-email" className="mb-1 block text-sm font-medium">Email</label>
+                <input
+                  id="forgot-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  className={inputClass}
+                  required
+                  autoFocus
+                  disabled={loading}
+                />
+              </div>
+
+              {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+
+              {!online && <p role="status" className="text-sm text-muted-foreground">Internet is required to reset your password.</p>}
+              <Button type="submit" disabled={loading || !online} className="h-11 w-full font-semibold">
+                {loading ? <><Loader2 className="mr-2 size-4 animate-spin" />Sending…</> : 'Send reset link'}
+              </Button>
+
+              <button type="button" onClick={closeForgot} className="flex w-full items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="size-4" /> Back to sign in
+              </button>
+            </form>
           </CardContent>
         </Card>
       </main>
@@ -151,7 +265,14 @@ export function AuthScreen() {
             )}
             {(!isSignUp || !signupEmailStep) && (
               <div>
-                <label htmlFor="auth-password" className="mb-1 block text-sm font-medium">Password</label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label htmlFor="auth-password" className="block text-sm font-medium">Password</label>
+                  {!isSignUp && (
+                    <button type="button" onClick={openForgot} className="text-sm font-medium text-primary hover:underline">
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     id="auth-password"
