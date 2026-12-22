@@ -13,6 +13,7 @@ interface AuthContextType {
   intendedRoute: string | null
   signUp: (email: string, password: string) => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
+  signInWithGoogle: () => Promise<void>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
   setIntendedRoute: (route: string | null) => void
@@ -107,6 +108,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error
   }
 
+  // Leaves the app for Google's account chooser. Google sends the user back to
+  // /dashboard with a one-time code, which the Supabase client swaps for a
+  // session on load. New users get an account and then the profile setup.
+  // The return address must be listed in Supabase under Auth > URL Configuration.
+  const signInWithGoogle = async () => {
+    const { error } = await supabaseBrowser.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
+        queryParams: { prompt: 'select_account' },
+      },
+    })
+    if (error) throw error
+  }
+
   const signOut = async () => {
     const { error } = await supabaseBrowser.auth.signOut()
     if (error) throw error
@@ -169,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       intendedRoute,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
       refreshProfile,
       setIntendedRoute,

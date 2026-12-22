@@ -21,6 +21,25 @@ function friendlyAuthError(message: string) {
   return message
 }
 
+// When Google sends the user back without a session, the address holds either an
+// error or a code that could not be used. Returns the message to show, if any.
+function googleReturnError(params: URLSearchParams) {
+  if (params.get('error') === 'access_denied') return 'Google sign in was cancelled. Please try again.'
+  if (params.has('error') || params.has('code')) return 'We could not finish signing you in with Google. Please try again.'
+  return ''
+}
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-5" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  )
+}
+
 function BrandHeader() {
   return (
     <Link href='/' className='mb-6 flex items-center justify-center gap-2' aria-label='GainAI home'>
@@ -33,11 +52,12 @@ function BrandHeader() {
 type SignUpStep = 'email' | 'password'
 
 export function AuthScreen() {
-  const { signUp, signIn } = useAuth()
+  const { signUp, signIn, signInWithGoogle } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
   const [isSignUp, setIsSignUp] = useState(false)
   const [step, setStep] = useState<SignUpStep>('email')
   const [confirmationSent, setConfirmationSent] = useState(false)
@@ -61,7 +81,36 @@ export function AuthScreen() {
     const params = new URLSearchParams(window.location.search)
     if (params.get('signup') === '1') setIsSignUp(true)
     if (params.get('forgot') === '1') setForgotMode(true)
+
+    const returnError = googleReturnError(params)
+    if (returnError) {
+      setError(returnError)
+      // Clear the address so a reload does not show the same error again.
+      window.history.replaceState(window.history.state, '', window.location.pathname)
+    }
   }, [])
+
+  useEffect(() => {
+    // Pressing Back on Google's page can restore this one exactly as it was
+    // left, so stop the button from loading forever.
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setGoogleLoading(false)
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [])
+
+  const handleGoogle = async () => {
+    setError('')
+    setGoogleLoading(true)
+    try {
+      // On success the browser leaves for Google, so the button stays loading.
+      await signInWithGoogle()
+    } catch (err) {
+      setError(err instanceof Error ? friendlyAuthError(err.message) : 'Something went wrong. Please try again.')
+      setGoogleLoading(false)
+    }
+  }
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -233,6 +282,7 @@ export function AuthScreen() {
   }
 
   const signupEmailStep = isSignUp && step === 'email'
+  const busy = loading || googleLoading
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-background to-muted p-4">
@@ -245,6 +295,18 @@ export function AuthScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {(!isSignUp || signupEmailStep) && (
+            <>
+              <Button type="button" variant="outline" onClick={handleGoogle} disabled={busy || !online} className="h-11 w-full gap-3 font-semibold">
+                {googleLoading ? <><Loader2 className="size-4 animate-spin" />Opening Google…</> : <><GoogleIcon />Continue with Google</>}
+              </Button>
+              <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                or use your email
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+              </div>
+            </>
+          )}
           <form onSubmit={handleSubmit} className="space-y-4">
             {(!isSignUp || signupEmailStep) && (
               <div>
@@ -259,7 +321,7 @@ export function AuthScreen() {
                   className={inputClass}
                   required
                   autoFocus
-                  disabled={loading}
+                  disabled={busy}
                 />
               </div>
             )}
@@ -286,7 +348,7 @@ export function AuthScreen() {
                     aria-describedby={isSignUp ? 'auth-password-hint' : undefined}
                     required
                     autoFocus={isSignUp}
-                    disabled={loading}
+                    disabled={busy}
                   />
                   <button
                     type="button"
@@ -309,7 +371,7 @@ export function AuthScreen() {
             {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
 
             {!online && <p role="status" className="text-sm text-muted-foreground">Internet is required to sign in or create an account.</p>}
-            <Button type="submit" disabled={loading || !online} className="h-11 w-full font-semibold">
+            <Button type="submit" disabled={busy || !online} className="h-11 w-full font-semibold">
               {loading ? <><Loader2 className="mr-2 size-4 animate-spin" />{isSignUp ? 'Creating account…' : 'Signing in…'}</> : signupEmailStep ? 'Continue' : isSignUp ? 'Create account' : 'Sign in'}
             </Button>
 
